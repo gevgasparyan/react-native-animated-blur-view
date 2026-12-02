@@ -73,7 +73,21 @@ Will stop animation and set blurStart/blurEnd amount.
 ref.current?.setBlurAmount(10);
 ```
 
-Will set given blur amount without animation.
+Will set given blur amount without animation. Cheap enough to call from `onScroll`: updates are injected into the already-loaded page and coalesced to one per frame.
+
+## `pause()` / `resume()`
+
+```js
+ref.current?.pause();
+ref.current?.resume();
+```
+
+Pause / resume the pending `start(show, cb)` callback timer.
+
+## Performance notes (0.2.0)
+
+- The WebView document is created once per mount. Blur changes no longer re-render `source.html` (which reloaded the page on every change); they are applied with `injectJavaScript` and CSS transitions.
+- `start()` now animates from the current blur value instead of jumping to `blurStart`/`blurEnd` first.
 
 ##
 

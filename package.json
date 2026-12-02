@@ -1,6 +1,6 @@
 {
   "name": "react-native-animated-blur-view",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "React Native Animated Blur component",
   "main": "src/index",
   "types": "src/index.d.ts",
