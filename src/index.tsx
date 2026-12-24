@@ -1,13 +1,16 @@
 import React, {
   forwardRef,
-  ForwardRefRenderFunction,
+  memo,
+  useEffect,
   useImperativeHandle,
-  useMemo,
+  useRef,
   useState,
 } from "react";
-import { StyleProp, View, ViewStyle } from "react-native";
-import { StyleSheet } from "react-native";
-import WebView from "react-native-webview";
+import type { ComponentRef, ForwardRefRenderFunction } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
+
+import { parseEasing } from "./easing";
+import NativeBlurView, { Commands } from "./RNAnimatedBlurViewNativeComponent";
 
 export type AnimationType =
   | "ease" // - Specifies an animation with a slow start, then fast, then end slowly (this is default)
@@ -15,152 +18,133 @@ export type AnimationType =
   | "ease-in" // - Specifies an animation with a slow start
   | "ease-out" // - Specifies an animation with a slow end
   | "ease-in-out" // - Specifies an animation with a slow start and end
-  | "cubic-bezier(n,n,n,n)"; // - Lets you define your own values in a cubic-bezier function
+  | `cubic-bezier(${number},${number},${number},${number})` // - Lets you define your own values in a cubic-bezier function
+  | "cubic-bezier(n,n,n,n)";
 
 export type Props = {
   blurStart: number;
   blurEnd: number;
+  /** Seconds. */
   animationDuration: number;
   style?: StyleProp<ViewStyle>;
+  /** Fade the blur out towards the bottom edge. */
   gradient?: boolean;
   animationType?: AnimationType;
+  /** @deprecated Was CSS for the old WebView implementation. Ignored since 1.0.0. */
   extraStyles?: string;
 };
 
 export interface AnimatedBlurViewMethods {
+  /** Animate to `blurEnd` (show) or `blurStart` (hide). `cb` fires after `animationDuration`. */
   start: (show: boolean, cb?: () => void) => void;
+  /** Jump to `blurEnd` (show) or `blurStart` (hide) without animation. */
   reset: (show: boolean) => void;
+  /** Set an exact blur amount without animation. Safe to call on every scroll event. */
+  setBlurAmount: (amount: number) => void;
+  /** Pause the running animation and its pending `start` callback. */
+  pause: () => void;
+  /** Resume the running animation and its pending `start` callback. */
+  resume: () => void;
 }
 
-const STYLE = `
-  position: absolute;
-  bottom: 0px;
-  left: 0px;
-  top: 0px;
-  right: 0px;
-  background-color: rgba(0, 0, 0, 0);
-`;
+class PauseableTimer {
+  private remaining: number;
+  private startedAt = 0;
+  private handle: ReturnType<typeof setTimeout> | null = null;
 
-const GRADIENT_STYLE = `
-  position: absolute;
-  bottom: 0px;
-  left: 0px;
-  top: 0px;
-  right: 0px;
-  background-color: rgba(0, 0, 0, 0);
-  -webkit-mask: linear-gradient(#000, #000, transparent);
-  mask: linear-gradient(#000, #000, transparent);
-`;
+  constructor(private readonly callback: () => void, delay: number) {
+    this.remaining = delay;
+    this.resume();
+  }
+
+  pause() {
+    if (!this.handle) return;
+    clearTimeout(this.handle);
+    this.handle = null;
+    this.remaining -= Date.now() - this.startedAt;
+  }
+
+  resume() {
+    if (this.handle) return;
+    this.startedAt = Date.now();
+    this.handle = setTimeout(() => {
+      this.handle = null;
+      this.callback();
+    }, Math.max(0, this.remaining));
+  }
+
+  clear() {
+    if (this.handle) clearTimeout(this.handle);
+    this.handle = null;
+  }
+}
 
 const AnimatedBlurView: ForwardRefRenderFunction<
   AnimatedBlurViewMethods,
   Props
 > = (
-  {
-    style,
-    blurStart,
-    blurEnd,
-    gradient,
-    animationDuration,
-    animationType,
-    extraStyles,
-  },
+  { style, blurStart, blurEnd, gradient, animationDuration, animationType },
   ref
 ) => {
-  const [cssStyles, setCssStyles] = useState(`
-    -webkit-backdrop-filter: blur(${blurStart}px);
-    backdrop-filter: blur(${blurStart}px);
-  `);
-  const blurStates = useMemo(() => {
+  const nativeRef = useRef<ComponentRef<typeof NativeBlurView>>(null);
+  const timerRef = useRef<PauseableTimer | null>(null);
+  // Only the first value matters; later changes are applied by the methods below.
+  const [initialAmount] = useState(blurStart);
+
+  useEffect(() => () => timerRef.current?.clear(), []);
+
+  useImperativeHandle(ref, () => {
+    // Any new command replaces the previous animation, so its callback must not fire.
+    const clearTimer = () => {
+      timerRef.current?.clear();
+      timerRef.current = null;
+    };
+    const setAmount = (amount: number) => {
+      clearTimer();
+      if (nativeRef.current) Commands.setAmount(nativeRef.current, amount);
+    };
     return {
-      visibleAnimate: `
-        -webkit-backdrop-filter: blur(${blurEnd}px);
-        backdrop-filter: blur(${blurEnd}px);
-        animation: backdrop-filter-animation ${animationDuration}s ${
-        animationType ?? "ease"
-      };
-      `,
-      hiddenAnimate: `
-        -webkit-backdrop-filter: blur(${blurStart}px);
-        backdrop-filter: blur(${blurStart}px);
-        animation: backdrop-filter-animation ${animationDuration}s ${
-        animationType ?? "ease"
-      };
-        animation-direction: reverse;
-      `,
-      visible: `
-        -webkit-backdrop-filter: blur(${blurEnd}px);
-        backdrop-filter: blur(${blurEnd}px);
-      `,
-      hidden: `
-        -webkit-backdrop-filter: blur(${blurStart}px);
-        backdrop-filter: blur(${blurStart}px);
-      `,
+      start: (show, cb) => {
+        clearTimer();
+        if (cb) {
+          timerRef.current = new PauseableTimer(() => {
+            timerRef.current = null;
+            cb();
+          }, animationDuration * 1000);
+        }
+        if (nativeRef.current) {
+          Commands.animateTo(
+            nativeRef.current,
+            show ? blurEnd : blurStart,
+            animationDuration,
+            ...parseEasing(animationType)
+          );
+        }
+      },
+      reset: (show) => setAmount(show ? blurEnd : blurStart),
+      setBlurAmount: setAmount,
+      pause: () => {
+        timerRef.current?.pause();
+        if (nativeRef.current) Commands.pause(nativeRef.current);
+      },
+      resume: () => {
+        timerRef.current?.resume();
+        if (nativeRef.current) Commands.resume(nativeRef.current);
+      },
     };
   }, [blurStart, blurEnd, animationDuration, animationType]);
 
-  useImperativeHandle(
-    ref,
-    () => {
-      return {
-        start: (show: boolean, cb?: () => void) => {
-          setCssStyles(
-            show ? blurStates.visibleAnimate : blurStates.hiddenAnimate
-          );
-          setTimeout(() => {
-            cb && cb();
-          }, animationDuration * 1000);
-        },
-        reset: (show: boolean) => {
-          setCssStyles(show ? blurStates.visible : blurStates.hidden);
-        },
-        setBlurAmount: (amount: number) => {
-          const blurrness = `
-            -webkit-backdrop-filter: blur(${amount}px);
-            backdrop-filter: blur(${amount}px);
-          `;
-          setCssStyles(blurrness);
-        },
-      };
-    },
-    [blurStates, animationDuration]
-  );
-
   return (
-    <View style={style} pointerEvents="none">
-      <WebView
-        source={{
-          html: `
-              <style>
-                div {
-                  ${gradient ? GRADIENT_STYLE : STYLE}
-                  ${cssStyles};
-                  ${extraStyles}
-                }
-                @keyframes backdrop-filter-animation {
-                  from {
-                     backdrop-filter: blur(${blurStart}px);
-                     -webkit-backdrop-filter: blur(${blurStart}px);
-                  }
-                  to {
-                     backdrop-filter: blur(${blurEnd}px);
-                     -webkit-backdrop-filter: blur(${blurEnd}px);
-                  }
-                }
-              </style>
-              <div />
-            `,
-        }}
-        style={styles.webView}
-      />
-    </View>
+    <NativeBlurView
+      ref={nativeRef}
+      style={style}
+      pointerEvents="none"
+      initialAmount={initialAmount}
+      gradient={gradient}
+    />
   );
 };
 
-const styles = StyleSheet.create({
-  webView: {
-    backgroundColor: "transparent",
-  },
-});
-
-export default forwardRef<AnimatedBlurViewMethods, Props>(AnimatedBlurView);
+export default memo(
+  forwardRef<AnimatedBlurViewMethods, Props>(AnimatedBlurView)
+);
