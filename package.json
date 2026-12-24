@@ -1,33 +1,26 @@
 {
   "name": "react-native-animated-blur-view",
-  "version": "0.2.0",
-  "description": "React Native Animated Blur component",
+  "version": "1.0.0",
+  "description": "Native animated backdrop blur for React Native (iOS and Android)",
   "main": "src/index",
   "types": "src/index.d.ts",
   "react-native": "src/index",
   "source": "src/index",
   "files": [
     "src",
-    "lib",
     "android",
     "ios",
-    "cpp",
     "*.podspec",
     "!ios/build",
     "!android/build",
-    "!android/gradle",
-    "!android/gradlew",
-    "!android/gradlew.bat",
+    "!android/.gradle",
     "!android/local.properties",
-    "!**/__tests__",
-    "!**/__fixtures__",
-    "!**/__mocks__",
     "!**/.*"
   ],
   "scripts": {
     "example": "yarn workspace react-native-animated-blur-view-example",
     "test": "jest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.build.json",
     "clean": "del-cli lib",
     "release": "release-it"
   },
@@ -42,7 +35,10 @@
     "animate blur view",
     "gradient"
   ],
-  "repository": "https://github.com/gevgasparyan/react-native-animated-blur-view",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gevgasparyan/react-native-animated-blur-view.git"
+  },
   "author": "Gevorg Gasparyan <gevorg.gasparian@gmail.com> (https://github.com/gevgasparyan)",
   "license": "MIT",
   "bugs": {
@@ -52,25 +48,31 @@
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
-  "resolutions": {
-    "@types/react": "17.0.21"
-  },
-  "dependencies": {
-    "react-native-webview": "^13.6.2"
-  },
   "devDependencies": {
+    "@types/react": "~19.3.0",
     "del-cli": "^5.0.0",
-    "react": "18.2.0",
-    "react-native": "0.72.5",
-    "react-native-webview": "^13.6.2",
-    "typescript": "^5.0.2"
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "typescript": "~6.0.3"
   },
   "peerDependencies": {
     "react": "*",
-    "react-native": "*",
-    "react-native-webview": "*"
+    "react-native": ">=0.80.0"
   },
   "workspaces": [
     "example"
-  ]
+  ],
+  "codegenConfig": {
+    "name": "RNAnimatedBlurViewSpec",
+    "type": "components",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.animatedblurview"
+    },
+    "ios": {
+      "componentProvider": {
+        "RNAnimatedBlurView": "RNAnimatedBlurView"
+      }
+    }
+  }
 }
